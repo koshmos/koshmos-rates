@@ -112,10 +112,10 @@ if (usq) {
   meta.us = { date: usq.date, count: Object.keys(usq.map).length, source: usq.source };
 }
 meta.checked = today;
-meta.note = "Public end-of-day data only, the same for everyone. mf/eq: [price, YYYY-MM-DD(, symbol)] by ISIN; us: [close USD, date] by ticker; fx: [rupees per unit, date] by currency. No user data.";
+meta.note = "Public end-of-day data only, the same for everyone. eq: [price, YYYY-MM-DD(, symbol)] by ISIN; us: [close USD, date] by ticker; fx: [rupees per unit, date] by currency. No user data.";
 writeFileSync(OUT + "meta.json", JSON.stringify(meta, null, 2) + "\n");
-log("mf:", meta.mf, "eq:", meta.eq);
-if (!mf && !n && !b && !rates && !usq) {
+log("eq:", meta.eq);
+if (!n && !b && !rates && !usq) {
   console.error("Every price source failed; previous files kept.");
   process.exit(1);
 }
