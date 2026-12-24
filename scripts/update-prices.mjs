@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseAmfi, parseAmfiNames, parseBhavcopy, mergeEquity, parseEcbToInr, parseNasdaqScreener, usCloseDate } from "./parse.mjs";
+import { parseBhavcopy, mergeEquity, parseEcbToInr, parseNasdaqScreener, usCloseDate } from "./parse.mjs";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 const OUT = new URL("../prices/", import.meta.url).pathname;
@@ -30,18 +30,6 @@ function unzipFirst(buf) {
   return execFileSync("unzip", ["-p", zip], { maxBuffer: 256 * 1024 * 1024 }).toString("utf8");
 }
 
-async function amfi() {
-  for (const url of ["https://portal.amfiindia.com/spages/NAVAll.txt", "https://www.amfiindia.com/spages/NAVAll.txt"]) {
-    try {
-      const text = (await get(url)).toString("utf8");
-      const map = parseAmfi(text, new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10));
-      if (Object.keys(map).length > 1000) return { map, names: parseAmfiNames(text), source: url };
-      const rows = text.split(/\r?\n/).filter((l) => l.includes(";"));
-      log("AMFI file too small from", url, "bytes", text.length, "parsed", Object.keys(map).length, "sample:", JSON.stringify(rows.slice(0, 3)).slice(0, 600), "start:", JSON.stringify(text.slice(0, 200)));
-    } catch (e) { log("AMFI failed:", e.message); }
-  }
-  return null;
-}
 async function nse() {
   for (const day of recentDays()) {
     const url = `https://nsearchives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_${day}_F_0000.csv.zip`;
@@ -96,28 +84,15 @@ const latestDate = (map) => Object.values(map).map((v) => v[1]).filter(Boolean).
 // feed are in place (EXCHANGE_DATA=1 turns them back on). eq.json and us.json stay as empty files so older
 // app versions, which still ask for them, keep getting fund NAVs and rates.
 const EXCHANGE = process.env.EXCHANGE_DATA === "1";
-// 9 Dec 2026: AMFI's NAVs and scheme names are not republished until AMFI approves in writing (its terms allow
-// personal, non-commercial use only). AMFI_DATA=1 turns them back on. mf.json and mf-names.json stay as empty
-// files so app versions that still ask for them get nothing, without an error.
-const AMFI = process.env.AMFI_DATA === "1";
+// 24 Dec 2026: AMFI replied that its data may not be downloaded automatically, republished or used commercially, so
+// nothing here asks amfiindia.com for anything. mf.json and mf-names.json stay as empty files for older app versions.
 const none = async () => null;
-const [mf, n, b, rates, usq] = await Promise.all([AMFI ? amfi() : none(), EXCHANGE ? nse() : none(), EXCHANGE ? bse() : none(), fx(), EXCHANGE ? us() : none()]);
+const [n, b, rates, usq] = await Promise.all([EXCHANGE ? nse() : none(), EXCHANGE ? bse() : none(), fx(), EXCHANGE ? us() : none()]);
 const meta = read("meta.json") ?? {};
 const today = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
-if (mf) {
-  writeFileSync(OUT + "mf.json", JSON.stringify(mf.map));
-  // Fund names change rarely: rewrite the file only when they do, so history stays small.
-  const names = JSON.stringify(mf.names);
-  if (Object.keys(mf.names).length > 1000 && (!existsSync(OUT + "mf-names.json") || readFileSync(OUT + "mf-names.json", "utf8") !== names)) writeFileSync(OUT + "mf-names.json", names);
-  // mf-meta.json (fund details for the website's fund pages) is not written since 9 Dec: the website shows no AMFI
-  // data until AMFI approves in writing. parseAmfiMeta stays for when it does.
-  meta.mf = { date: latestDate(mf.map), count: Object.keys(mf.map).length, source: "AMFI" };
-}
-if (!AMFI) {
-  writeFileSync(OUT + "mf.json", "{}");
-  writeFileSync(OUT + "mf-names.json", "{}");
-  delete meta.mf;
-}
+writeFileSync(OUT + "mf.json", "{}");
+writeFileSync(OUT + "mf-names.json", "{}");
+delete meta.mf;
 if (n || b) {
   const eq = mergeEquity(n?.map ?? {}, b?.map ?? {});
   writeFileSync(OUT + "eq.json", JSON.stringify(eq));
