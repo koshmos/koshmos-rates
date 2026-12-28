@@ -72,10 +72,15 @@ export function parseIbjaToday(html) {
   return gold ? { gold, silver } : null;
 }
 
+/** Monday to Friday, less the national holidays that fall on the same date every year (IBJA publishes nothing then). */
+const FIXED_HOLIDAYS = ["01-26", "08-15", "10-02", "12-25"];
+function isWorkingDay(iso) { return ![0, 6].includes(new Date(iso + "T00:00:00Z").getUTCDay()) && !FIXED_HOLIDAYS.includes(iso.slice(5)); }
+function workingDayBefore(iso) { let d = iso; do d = minusDays(d, 1); while (!isWorkingDay(d)); return d; }
+
 /**
  * Adds today's IBJA closing rate to the history, but only when it is clearly today's: a weekday in IST, after
  * 4:30 pm IST (IBJA's PM rate comes out around 5 pm; before that, and all night and morning, the top table
- * still shows the day before), the PM rate published, and different from both the newest "previous dates" row
+ * still shows the day before); until 10 am it is filed under the working day before, the PM rate published, and different from both the newest "previous dates" row
  * and the newest day already kept (on holidays the top table still shows an older day). 16 Dec: a late
  * 4:27 am run stamped 15 Dec's rate as 16 Dec; the time check stops that. The previous-dates table is the record: any day inside its window that it
  * doesn't list (a holiday guessed as a working day) is dropped on the next read.
@@ -86,10 +91,12 @@ export function addIbjaToday(hist = {}, table = [], today, istDate, istTime = "2
     const listed = new Set(table.map(([d]) => d)), from = table[0][0], to = table.at(-1)[0];
     for (const d of Object.keys(out)) if (d >= from && d <= to && !listed.has(d)) delete out[d];
   }
-  const day = new Date(istDate + "T00:00:00Z").getUTCDay();
   const last = table.at(-1);
-  const kept = Object.entries(out).filter(([d]) => d < istDate).sort(([a], [b]) => a.localeCompare(b)).at(-1);
-  if (today > 0 && istTime >= "16:30" && ![0, 6].includes(day) && (!last || (istDate > last[0] && today !== last[1])) && (!kept || today !== kept[1])) out[istDate] = today;
+  // 29 Dec: after midnight and until the morning rate the top table still holds the last working day's closing rate, so
+  // a run then files it under that day (both evening runs of 28 Dec were skipped by GitHub, and the rate was lost).
+  const on = istTime >= "16:30" ? (isWorkingDay(istDate) ? istDate : null) : istTime < "10:00" ? workingDayBefore(istDate) : null;
+  const kept = on && Object.entries(out).filter(([d]) => d < on).sort(([a], [b]) => a.localeCompare(b)).at(-1);
+  if (today > 0 && on && (!last || (on > last[0] && today !== last[1])) && (!kept || today !== kept[1])) out[on] = today;
   return mergeHistory(out, table);
 }
 

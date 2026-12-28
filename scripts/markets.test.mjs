@@ -86,3 +86,17 @@ test("IBJA today's closing rate from the top table", async () => {
   // The table wins over a provisional value for the same day.
   assert.equal(addIbjaToday({ "2026-12-09": 128440 }, [["2026-12-09", 128450]], null, "2026-12-10")["2026-12-09"], 128450);
 });
+
+test("IBJA's closing rate read after midnight goes to the working day before (29 Dec)", async () => {
+  const { addIbjaToday } = await import("./markets.mjs");
+  const table = [["2026-12-23", 124076], ["2026-12-24", 125452]], hist = Object.fromEntries(table);
+  // Both evening runs of Monday 28 Dec were skipped: the night run files the rate under 28 Dec, not 29 Dec.
+  assert.deepEqual(addIbjaToday(hist, table, 124745, "2026-12-29", "02:00"), { ...hist, "2026-12-28": 124745 });
+  // Saturday morning after a Friday holiday: the page still shows 24 Dec's rate, so nothing is added.
+  assert.deepEqual(addIbjaToday(hist, table, 125452, "2026-12-26", "06:43"), hist);
+  // Christmas is never given a rate, even when 24 Dec's isn't in the previous-dates table yet.
+  assert.deepEqual(addIbjaToday({ "2026-12-23": 124076 }, [["2026-12-23", 124076]], 125452, "2026-12-26", "06:43"), hist);
+  // In the middle of the day nothing is guessed, and a rate already kept isn't replaced.
+  assert.deepEqual(addIbjaToday(hist, table, 124745, "2026-12-29", "13:00"), hist);
+  assert.deepEqual(addIbjaToday({ ...hist, "2026-12-28": 124745 }, table, 124745, "2026-12-29", "08:47"), { ...hist, "2026-12-28": 124745 });
+});
